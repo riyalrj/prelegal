@@ -16,7 +16,6 @@ venv/
 env/
 
 # uv
-uv.lock
 
 # FastAPI / Python tools
 .mypy_cache/

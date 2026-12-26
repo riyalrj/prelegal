@@ -18,7 +18,7 @@ export default function Home() {
       <header className="no-print bg-primary text-white px-6 py-4 flex items-center justify-between">
         <div>
           <h1 className="text-xl font-bold tracking-tight">Prelegal</h1>
-          <p className="text-sm text-white/70">Mutual NDA Creator</p>
+          <p className="text-sm text-white">Mutual NDA Creator</p>
         </div>
         {showPreview && (
           <div className="flex gap-3">
@@ -63,7 +63,7 @@ export default function Home() {
         )}
       </main>
 
-      <footer className="no-print bg-accent text-muted text-center text-xs py-3">
+      <footer className="no-print bg-foreground text-white/60 text-center text-xs py-3">
         Based on the Common Paper Mutual NDA Standard Terms (Version 1.1),
         licensed under CC BY 4.0.
       </footer>

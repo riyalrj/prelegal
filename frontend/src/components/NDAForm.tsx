@@ -303,7 +303,7 @@ export function NDAForm({ data, onChange, onSubmit }: NDAFormProps) {
         <button
           type="submit"
           disabled={!isValid}
-          className="px-6 py-3 bg-primary text-white font-medium rounded-md hover:bg-primary-light transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+          className="px-6 py-3 bg-secondary text-white font-medium rounded-md hover:opacity-90 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
         >
           Generate NDA
         </button>

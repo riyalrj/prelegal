@@ -2,12 +2,13 @@
 
 :root {
   --background: #ffffff;
-  --foreground: #1a1a2e;
-  --primary: #2d3a8c;
-  --primary-light: #4a5bc7;
-  --accent: #e8eaf6;
+  --foreground: #032147;
+  --primary: #209dd7;
+  --primary-light: #4db1e0;
+  --secondary: #753991;
+  --accent: #ecad0a;
   --border: #d1d5db;
-  --muted: #6b7280;
+  --muted: #888888;
 }
 
 @theme inline {
@@ -15,6 +16,7 @@
   --color-foreground: var(--foreground);
   --color-primary: var(--primary);
   --color-primary-light: var(--primary-light);
+  --color-secondary: var(--secondary);
   --color-accent: var(--accent);
   --color-border: var(--border);
   --color-muted: var(--muted);
