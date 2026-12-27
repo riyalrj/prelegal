@@ -63,7 +63,7 @@ Backend available at http://localhost:8000
 - Docker multi-stage build (Node frontend + Python backend)
 - FastAPI backend with SQLite (fresh DB each container start, users table)
 - Next.js static export served by FastAPI at localhost:8000
-- Fake login screen (passthrough, no real auth)
+- Login screen (superseded by PREL-8 password auth)
 - Start/stop scripts for Mac, Linux, Windows
 - Color scheme aligned to spec
 
@@ -86,25 +86,48 @@ Backend available at http://localhost:8000
 - AI always asks follow-on questions when required fields are missing
 - Dead code cleanup: removed NDAChat, NDADocument, NDAForm, and NDA-specific types/lib
 
+### Completed (PREL-8)
+- Password-based auth with scrypt hashing and HttpOnly session cookies
+- Sign up / sign in screens with form validation and error handling
+- Save and resume documents: explicit Save button stores values + chat history
+- Sidebar drawer (native `<dialog>`) for browsing saved documents
+- Proper dirty tracking with unsaved-changes warnings on navigation/sign-out
+- Save race condition guard using generation ref
+- Session expiry handling: 401 responses call `expire()` to return to login
+- Legal disclaimer in footer and inside document preview
+- Document card grid on empty state
+- Geist font fix (removed Arial override)
+- 55 backend tests (19 auth + 12 saved + 24 chat)
+
 ### Current API Endpoints
-- `POST /api/auth/login` - Upsert user by email, return user info (passthrough, no password)
+- `POST /api/auth/signup` - Create user with password, return user info + session cookie
+- `POST /api/auth/login` - Authenticate user, return user info + session cookie
+- `POST /api/auth/logout` - Clear session cookie and delete server session
+- `GET /api/auth/me` - Return current user from session cookie
 - `POST /api/chat` - AI chat: takes message history + document type + values, returns reply + field updates + missing fields
 - `GET /api/documents` - List all supported document types with field definitions
+- `GET /api/saved-documents` - List saved documents for current user
+- `POST /api/saved-documents` - Save a new document draft
+- `GET /api/saved-documents/{id}` - Get a saved document by ID
+- `PUT /api/saved-documents/{id}` - Update a saved document
 - `GET /api/health` - Health check
 
 ### Key Architecture Decisions
 - Docker multi-stage: stage 1 builds frontend with `node:22-slim`, stage 2 runs backend with `uv` on `python3.12-bookworm-slim`
-- `LoginRequest` validates name (1-100 chars, stripped) and email (regex, lowercased, max 254)
-- `AuthGate` client component wraps layout children; gates all pages behind login form
+- Password hashing: `hashlib.scrypt` with random salt, timing-safe verification with dummy hash for unknown emails
+- Session management: `secrets.token_urlsafe(32)` token, SHA-256 hash stored in DB, raw token in HttpOnly cookie
+- `AuthGate` wraps layout children; `AuthForm` is a separate component that remounts on sign-out (clears form state)
+- `AuthProvider` React context manages auth state (`loading`/`anonymous`/`authenticated`)
 - `next.config.ts` disables `cacheComponents` and `partialPrefetching` (required for static export in Next.js 16)
-- Chat is stateless: browser sends full history each turn, no DB persistence
+- Chat is stateless: browser sends full history each turn, no DB persistence for chat
+- Saved documents store values + messages in SQLite, scoped by user_id
 - Document registry (`documents.py`) defines fields, generates JSON schemas, prompts, and validation per document type
 - Two-phase chat: selection schema (detect document type) then drafting schema (per-document fields)
-- Server returns defaults + LLM updates merged, so preview shows values immediately
+- Server returns defaults only for empty fields, preserving user-customized values
 - Follow-up questions enforced server-side when required fields remain missing
-- Backend tests use monkeypatched `DB_PATH` and `completion` for isolation (31 tests total)
+- Backend tests use monkeypatched `DB_PATH` and `completion` for isolation (55 tests total)
 
 ### Not Yet Implemented
-- Real authentication (current login is passthrough)
 - Full template rendering (current preview is cover page + key terms only)
-- User session persistence across container restarts
+- User session/data persistence across container restarts (SQLite resets on restart)
+- Chat endpoint auth protection (currently open)

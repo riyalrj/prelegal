@@ -234,14 +234,9 @@ def chat(req: ChatRequest):
     missing_after = get_missing_required(doc, after_merge)
     reply = _ensure_question(reply, missing_after)
 
-    all_new = {}
     defaults = resolve_defaults(doc, req.today)
-    for k, v in {**defaults, **updates}.items():
-        if v and req.values.get(k) != v:
-            all_new[k] = v
-    for k, v in updates.items():
-        if v:
-            all_new[k] = v
+    all_new = {k: v for k, v in defaults.items() if v and not req.values.get(k)}
+    all_new.update(updates)
 
     return {
         "reply": reply,

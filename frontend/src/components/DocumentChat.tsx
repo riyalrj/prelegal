@@ -1,16 +1,18 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, type Dispatch, type SetStateAction } from "react";
 import type { ChatMessage, ChatResponse, Values } from "@/types/document";
 import { localToday } from "@/lib/document";
 
 interface DocumentChatProps {
   documentType: string | null;
   values: Values;
+  messages: ChatMessage[];
+  setMessages: Dispatch<SetStateAction<ChatMessage[]>>;
   onUpdate: (response: ChatResponse) => void;
 }
 
-const GREETING: ChatMessage = {
+export const GREETING: ChatMessage = {
   role: "assistant",
   content:
     "Hi! I can help you draft a legal agreement. What kind of document do you need? For example, an NDA, a cloud service agreement, a partnership agreement, or something else?",
@@ -19,15 +21,17 @@ const GREETING: ChatMessage = {
 export function DocumentChat({
   documentType,
   values,
+  messages,
+  setMessages,
   onUpdate,
 }: DocumentChatProps) {
-  const [messages, setMessages] = useState<ChatMessage[]>([GREETING]);
   const [input, setInput] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const lastRequestRef = useRef<ChatMessage[]>([]);
+  const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     if (listRef.current) {
@@ -41,7 +45,17 @@ export function DocumentChat({
     }
   }, [pending]);
 
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
+
   async function request(history: ChatMessage[]) {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setPending(true);
     setError("");
     try {
@@ -54,7 +68,9 @@ export function DocumentChat({
           values,
           today: localToday(),
         }),
+        signal: controller.signal,
       });
+      if (controller.signal.aborted) return;
       if (!resp.ok) {
         const body = await resp.json().catch(() => null);
         const detail = body?.detail;
@@ -66,12 +82,14 @@ export function DocumentChat({
         return;
       }
       const result: ChatResponse = await resp.json();
+      if (controller.signal.aborted) return;
       setMessages((prev) => [
         ...prev,
         { role: "assistant", content: result.reply },
       ]);
       onUpdate(result);
-    } catch {
+    } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") return;
       setError("Could not connect to server");
     } finally {
       setPending(false);
@@ -127,8 +145,11 @@ export function DocumentChat({
         ))}
         {pending && (
           <div className="flex justify-start">
-            <div className="bg-gray-100 text-muted px-4 py-2.5 rounded-2xl rounded-bl-md text-sm">
-              Thinking...
+            <div className="bg-gray-100 text-muted px-4 py-2.5 rounded-2xl rounded-bl-md text-sm flex items-center gap-1">
+              <span className="w-1.5 h-1.5 bg-muted rounded-full animate-pulse" />
+              <span className="w-1.5 h-1.5 bg-muted rounded-full animate-pulse [animation-delay:0.2s]" />
+              <span className="w-1.5 h-1.5 bg-muted rounded-full animate-pulse [animation-delay:0.4s]" />
+              <span className="sr-only">Thinking</span>
             </div>
           </div>
         )}
@@ -156,13 +177,14 @@ export function DocumentChat({
             maxLength={4000}
             rows={1}
             placeholder="Type your message..."
-            className="flex-1 px-3 py-2 border border-border rounded-lg text-sm resize-none focus:outline-none focus:ring-2 focus:ring-primary-light focus:border-transparent"
-            style={{ minHeight: "40px", maxHeight: "120px" }}
+            aria-label="Chat message"
+            className="flex-1 px-3 py-2.5 border border-border rounded-lg text-sm resize-none focus:outline-none focus:ring-2 focus:ring-primary-light focus:border-transparent transition-shadow"
+            style={{ minHeight: "42px", maxHeight: "120px" }}
           />
           <button
             onClick={send}
             disabled={pending || !input.trim()}
-            className="px-4 py-2 bg-secondary text-white text-sm font-medium rounded-lg hover:opacity-90 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+            className="px-4 py-2.5 bg-secondary text-white text-sm font-medium rounded-lg hover:opacity-90 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
           >
             Send
           </button>

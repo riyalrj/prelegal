@@ -77,7 +77,7 @@ export function DocumentPreview({ doc, values }: DocumentPreviewProps) {
   );
 
   return (
-    <div className="legal-document bg-white max-w-[800px] mx-auto">
+    <div className="legal-document bg-white max-w-[800px] mx-auto rounded-lg shadow-md p-8 sm:p-10">
       <div className="text-center mb-8">
         <h2 className="text-2xl font-bold text-foreground">{doc.name}</h2>
         <p className="text-sm text-muted mt-1">Cover Page</p>
@@ -146,18 +146,23 @@ export function DocumentPreview({ doc, values }: DocumentPreviewProps) {
         </div>
       </div>
 
-      <div className="border-t border-gray-200 pt-4 text-xs text-muted text-center">
-        Common Paper {doc.name}
-        {doc.version ? ` (Version ${doc.version})` : ""} free to use under{" "}
-        <a
-          href="https://creativecommons.org/licenses/by/4.0/"
-          className="text-primary underline"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          CC BY 4.0
-        </a>
-        .
+      <div className="border-t border-gray-200 pt-4 space-y-2 text-xs text-muted text-center">
+        <p className="italic">
+          This document is a draft and is subject to legal review.
+        </p>
+        <p>
+          Common Paper {doc.name}
+          {doc.version ? ` (Version ${doc.version})` : ""} free to use under{" "}
+          <a
+            href="https://creativecommons.org/licenses/by/4.0/"
+            className="text-primary underline"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            CC BY 4.0
+          </a>
+          .
+        </p>
       </div>
     </div>
   );

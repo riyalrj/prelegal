@@ -30,3 +30,23 @@ export interface ChatResponse {
   fields: Values;
   missing: string[];
 }
+
+export interface User {
+  id: number;
+  name: string;
+  email: string;
+}
+
+export interface SavedDocumentSummary {
+  id: number;
+  documentType: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SavedDocument extends SavedDocumentSummary {
+  values: Values;
+  messages: ChatMessage[];
+  missing: string[];
+}
