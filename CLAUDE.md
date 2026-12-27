@@ -57,7 +57,7 @@ Backend available at http://localhost:8000
 ## Implementation Status
 
 ### Completed (PREL-4)
-- Mutual NDA form with live preview and PDF download (window.print)
+- Initial Mutual NDA creator (superseded by PREL-5 chat and PREL-6 multi-document support)
 
 ### Completed (PREL-7)
 - Docker multi-stage build (Node frontend + Python backend)
