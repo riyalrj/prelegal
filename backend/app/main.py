@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, field_validator
 
+from app.chat import router as chat_router
 from app.database import init_db, upsert_user
 
 STATIC_DIR = Path(__file__).resolve().parents[2] / "frontend" / "out"
@@ -45,6 +46,9 @@ class UserResponse(BaseModel):
     id: int
     name: str
     email: str
+
+
+app.include_router(chat_router)
 
 
 @app.get("/api/health")
