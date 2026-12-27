@@ -29,8 +29,8 @@ There is an OPENROUTER_API_KEY in the .env file in the project root.
 The entire project should be packaged into a Docker container.  
 The backend should be in backend/ and be a uv project, using FastAPI.  
 The frontend should be in frontend/  
-The database should use SQLLite and be created from scratch each time the Docker container is brought up, allowing for a users table with sign up and sign in.  
-Consider statically building the frontend and serving it via FastAPI, if that will work.  
+The database should use SQLite and be created from scratch each time the Docker container is brought up, allowing for a users table.  
+The frontend is statically built (`next build` with `output: "export"`) and served by FastAPI via `StaticFiles(html=True)`.  
 There should be scripts in scripts/ for:  
 ```bash
 # Mac
@@ -67,6 +67,29 @@ Backend available at http://localhost:8000
 - Start/stop scripts for Mac, Linux, Windows
 - Color scheme aligned to spec
 
+### Completed (PREL-5)
+- AI chat replaces the form for Mutual NDA drafting
+- Side-by-side layout: chat left, live NDA preview right
+- `POST /api/chat` endpoint using LiteLLM with OpenRouter (`nvidia/nemotron-3.5-super-vl:free`)
+- JSON schema structured outputs for field extraction
+- Deep-merge partial field updates (blank strings coerced to null)
+- `docker-compose.yml` passes `.env` via `env_file` for the API key
+
 ### Current API Endpoints
-- `POST /api/auth/login` - Create/update user and return user info (passthrough, no password)
+- `POST /api/auth/login` - Upsert user by email, return user info (passthrough, no password)
+- `POST /api/chat` - AI chat: takes message history + current fields, returns reply + field updates
 - `GET /api/health` - Health check
+
+### Key Architecture Decisions
+- Docker multi-stage: stage 1 builds frontend with `node:22-slim`, stage 2 runs backend with `uv` on `python3.12-bookworm-slim`
+- `LoginRequest` validates name (1-100 chars, stripped) and email (regex, lowercased, max 254)
+- `AuthGate` client component wraps layout children; gates all pages behind login form
+- `next.config.ts` disables `cacheComponents` and `partialPrefetching` (required for static export in Next.js 16)
+- Chat is stateless: browser sends full history each turn, no DB persistence
+- LLM response validated with Pydantic models; bad dates/years/enums coerced to null
+- Backend tests use monkeypatched `DB_PATH` and `completion` for isolation (23 tests total)
+
+### Not Yet Implemented
+- Real authentication (current login is passthrough)
+- Form creators for templates beyond Mutual NDA
+- User session persistence across container restarts
