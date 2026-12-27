@@ -1,34 +1,32 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
-import type { NDAFormData } from "@/types/nda";
-import type { ChatMessage, NDAFieldUpdates, ChatResponse } from "@/types/chat";
+import type { ChatMessage, ChatResponse, Values } from "@/types/document";
+import { localToday } from "@/lib/document";
 
-interface NDAChatProps {
-  data: NDAFormData;
-  onFieldsUpdate: (fields: NDAFieldUpdates) => void;
+interface DocumentChatProps {
+  documentType: string | null;
+  values: Values;
+  onUpdate: (response: ChatResponse) => void;
 }
 
 const GREETING: ChatMessage = {
   role: "assistant",
   content:
-    "Hi! I can help you draft a Mutual NDA. Let's start with the basics -- who are the two parties involved? Please share the company names and the names of the people who will sign.",
+    "Hi! I can help you draft a legal agreement. What kind of document do you need? For example, an NDA, a cloud service agreement, a partnership agreement, or something else?",
 };
 
-function localToday(): string {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-
-export function NDAChat({ data, onFieldsUpdate }: NDAChatProps) {
+export function DocumentChat({
+  documentType,
+  values,
+  onUpdate,
+}: DocumentChatProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([GREETING]);
   const [input, setInput] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const listRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const lastRequestRef = useRef<ChatMessage[]>([]);
 
   useEffect(() => {
@@ -36,6 +34,12 @@ export function NDAChat({ data, onFieldsUpdate }: NDAChatProps) {
       listRef.current.scrollTop = listRef.current.scrollHeight;
     }
   }, [messages, pending]);
+
+  useEffect(() => {
+    if (!pending) {
+      inputRef.current?.focus();
+    }
+  }, [pending]);
 
   async function request(history: ChatMessage[]) {
     setPending(true);
@@ -46,14 +50,19 @@ export function NDAChat({ data, onFieldsUpdate }: NDAChatProps) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           messages: history.slice(-30),
-          currentFields: data,
+          documentType,
+          values,
           today: localToday(),
         }),
       });
       if (!resp.ok) {
         const body = await resp.json().catch(() => null);
         const detail = body?.detail;
-        setError(typeof detail === "string" ? detail : "Something went wrong. Please try again.");
+        setError(
+          typeof detail === "string"
+            ? detail
+            : "Something went wrong. Please try again.",
+        );
         return;
       }
       const result: ChatResponse = await resp.json();
@@ -61,7 +70,7 @@ export function NDAChat({ data, onFieldsUpdate }: NDAChatProps) {
         ...prev,
         { role: "assistant", content: result.reply },
       ]);
-      onFieldsUpdate(result.fields);
+      onUpdate(result);
     } catch {
       setError("Could not connect to server");
     } finally {
@@ -77,6 +86,7 @@ export function NDAChat({ data, onFieldsUpdate }: NDAChatProps) {
     setMessages(history);
     setInput("");
     lastRequestRef.current = history;
+    inputRef.current?.focus();
     request(history);
   }
 
@@ -139,6 +149,7 @@ export function NDAChat({ data, onFieldsUpdate }: NDAChatProps) {
       <div className="p-4 pt-2">
         <div className="flex gap-2 items-end">
           <textarea
+            ref={inputRef}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}

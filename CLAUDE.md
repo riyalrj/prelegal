@@ -8,7 +8,7 @@ The available documents are covered in the catalog.json file in the project root
 
 @catalog.json
 
-The current implementation has the V1 foundation with a Mutual NDA form creator.
+The current implementation supports AI-assisted drafting of all 11 legal document types via chat.
 
 ## Development process
 
@@ -75,9 +75,21 @@ Backend available at http://localhost:8000
 - Deep-merge partial field updates (blank strings coerced to null)
 - `docker-compose.yml` passes `.env` via `env_file` for the API key
 
+### Completed (PREL-6)
+- All 11 document types supported (Mutual NDA, CSA, Design Partner, SLA, PSA, DPA, Software License, Partnership, Pilot, BAA, AI Addendum)
+- Two-phase chat: AI detects document type from conversation, then guides field collection
+- Document switching mid-conversation with value carry-over
+- Generated cover page preview with key terms and signature blocks
+- `GET /api/documents` endpoint returns all document definitions
+- `backend/app/documents.py` registry drives schemas, prompts, and validation
+- Auto-focus textarea after sending messages
+- AI always asks follow-on questions when required fields are missing
+- Dead code cleanup: removed NDAChat, NDADocument, NDAForm, and NDA-specific types/lib
+
 ### Current API Endpoints
 - `POST /api/auth/login` - Upsert user by email, return user info (passthrough, no password)
-- `POST /api/chat` - AI chat: takes message history + current fields, returns reply + field updates
+- `POST /api/chat` - AI chat: takes message history + document type + values, returns reply + field updates + missing fields
+- `GET /api/documents` - List all supported document types with field definitions
 - `GET /api/health` - Health check
 
 ### Key Architecture Decisions
@@ -86,10 +98,13 @@ Backend available at http://localhost:8000
 - `AuthGate` client component wraps layout children; gates all pages behind login form
 - `next.config.ts` disables `cacheComponents` and `partialPrefetching` (required for static export in Next.js 16)
 - Chat is stateless: browser sends full history each turn, no DB persistence
-- LLM response validated with Pydantic models; bad dates/years/enums coerced to null
-- Backend tests use monkeypatched `DB_PATH` and `completion` for isolation (23 tests total)
+- Document registry (`documents.py`) defines fields, generates JSON schemas, prompts, and validation per document type
+- Two-phase chat: selection schema (detect document type) then drafting schema (per-document fields)
+- Server returns defaults + LLM updates merged, so preview shows values immediately
+- Follow-up questions enforced server-side when required fields remain missing
+- Backend tests use monkeypatched `DB_PATH` and `completion` for isolation (31 tests total)
 
 ### Not Yet Implemented
 - Real authentication (current login is passthrough)
-- Form creators for templates beyond Mutual NDA
+- Full template rendering (current preview is cover page + key terms only)
 - User session persistence across container restarts

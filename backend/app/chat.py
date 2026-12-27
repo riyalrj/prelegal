@@ -1,173 +1,35 @@
+"""AI chat endpoint supporting all document types."""
+
+import json
 import logging
 import os
 from datetime import date
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
 from litellm import completion
 
+from app.documents import (
+    DOCUMENTS,
+    PARTY_KEYS,
+    build_drafting_prompt,
+    build_drafting_schema,
+    build_selection_prompt,
+    build_selection_schema,
+    clean_field_updates,
+    get_document,
+    get_missing_required,
+    resolve_defaults,
+)
+
 logger = logging.getLogger(__name__)
 
 MODEL = "openrouter/nvidia/nemotron-3.5-super-vl:free"
 HISTORY_LIMIT = 30
 
-RESPONSE_FORMAT = {
-    "type": "json_schema",
-    "json_schema": {
-        "name": "chat_response",
-        "strict": True,
-        "schema": {
-            "type": "object",
-            "properties": {
-                "reply": {"type": "string"},
-                "fields": {
-                    "type": "object",
-                    "properties": {
-                        "purpose": {"type": ["string", "null"]},
-                        "effectiveDate": {"type": ["string", "null"]},
-                        "mndaTermType": {"type": ["string", "null"], "enum": ["expires", "until_terminated", None]},
-                        "mndaTermYears": {"type": ["integer", "null"]},
-                        "confidentialityTermType": {"type": ["string", "null"], "enum": ["years", "perpetuity", None]},
-                        "confidentialityTermYears": {"type": ["integer", "null"]},
-                        "governingLaw": {"type": ["string", "null"]},
-                        "jurisdiction": {"type": ["string", "null"]},
-                        "modifications": {"type": ["string", "null"]},
-                        "clearModifications": {"type": "boolean"},
-                        "party1": {
-                            "type": ["object", "null"],
-                            "properties": {
-                                "name": {"type": ["string", "null"]},
-                                "title": {"type": ["string", "null"]},
-                                "company": {"type": ["string", "null"]},
-                                "noticeAddress": {"type": ["string", "null"]},
-                            },
-                            "required": ["name", "title", "company", "noticeAddress"],
-                            "additionalProperties": False,
-                        },
-                        "party2": {
-                            "type": ["object", "null"],
-                            "properties": {
-                                "name": {"type": ["string", "null"]},
-                                "title": {"type": ["string", "null"]},
-                                "company": {"type": ["string", "null"]},
-                                "noticeAddress": {"type": ["string", "null"]},
-                            },
-                            "required": ["name", "title", "company", "noticeAddress"],
-                            "additionalProperties": False,
-                        },
-                    },
-                    "required": [
-                        "purpose", "effectiveDate", "mndaTermType", "mndaTermYears",
-                        "confidentialityTermType", "confidentialityTermYears",
-                        "governingLaw", "jurisdiction", "modifications",
-                        "clearModifications", "party1", "party2",
-                    ],
-                    "additionalProperties": False,
-                },
-            },
-            "required": ["reply", "fields"],
-            "additionalProperties": False,
-        },
-    },
-}
-
 router = APIRouter()
-
-
-def _blank_to_none(v: Optional[str]) -> Optional[str]:
-    if v is not None and not v.strip():
-        return None
-    return v
-
-
-class PartyUpdate(BaseModel):
-    name: Optional[str] = None
-    title: Optional[str] = None
-    company: Optional[str] = None
-    noticeAddress: Optional[str] = None
-
-    @field_validator("name", "title", "company", "noticeAddress", mode="before")
-    @classmethod
-    def coerce_blank(cls, v: Optional[str]) -> Optional[str]:
-        return _blank_to_none(v)
-
-
-class FieldUpdates(BaseModel):
-    purpose: Optional[str] = None
-    effectiveDate: Optional[str] = None
-    mndaTermType: Optional[Literal["expires", "until_terminated"]] = None
-    mndaTermYears: Optional[int] = None
-    confidentialityTermType: Optional[Literal["years", "perpetuity"]] = None
-    confidentialityTermYears: Optional[int] = None
-    governingLaw: Optional[str] = None
-    jurisdiction: Optional[str] = None
-    modifications: Optional[str] = None
-    clearModifications: bool = False
-    party1: Optional[PartyUpdate] = None
-    party2: Optional[PartyUpdate] = None
-
-    @field_validator("purpose", "governingLaw", "jurisdiction", mode="before")
-    @classmethod
-    def coerce_blank(cls, v: Optional[str]) -> Optional[str]:
-        return _blank_to_none(v)
-
-    @field_validator("effectiveDate")
-    @classmethod
-    def validate_date(cls, v: Optional[str]) -> Optional[str]:
-        if v is None:
-            return None
-        try:
-            date.fromisoformat(v)
-        except ValueError:
-            return None
-        return v
-
-    @field_validator("mndaTermYears", "confidentialityTermYears")
-    @classmethod
-    def validate_years(cls, v: Optional[int]) -> Optional[int]:
-        if v is None:
-            return None
-        if v < 1 or v > 99:
-            return None
-        return v
-
-
-class ChatResponse(BaseModel):
-    reply: str
-    fields: FieldUpdates
-
-    @field_validator("reply")
-    @classmethod
-    def ensure_reply(cls, v: str) -> str:
-        v = v.strip()
-        if not v:
-            return "I've updated the document with the information provided."
-        if len(v) > 4000:
-            return v[:4000]
-        return v
-
-
-class Party(BaseModel):
-    name: str = ""
-    title: str = ""
-    company: str = ""
-    noticeAddress: str = ""
-
-
-class NDAFields(BaseModel):
-    purpose: str = ""
-    effectiveDate: str = ""
-    mndaTermType: Literal["expires", "until_terminated"] = "expires"
-    mndaTermYears: int = 1
-    confidentialityTermType: Literal["years", "perpetuity"] = "years"
-    confidentialityTermYears: int = 1
-    governingLaw: str = ""
-    jurisdiction: str = ""
-    modifications: str = ""
-    party1: Party = Field(default_factory=Party)
-    party2: Party = Field(default_factory=Party)
 
 
 class ChatMessage(BaseModel):
@@ -177,7 +39,8 @@ class ChatMessage(BaseModel):
 
 class ChatRequest(BaseModel):
     messages: list[ChatMessage] = Field(min_length=1, max_length=200)
-    currentFields: NDAFields = Field(default_factory=NDAFields)
+    documentType: Optional[str] = None
+    values: dict[str, str] = Field(default_factory=dict)
     today: str = ""
 
     @field_validator("today")
@@ -192,64 +55,12 @@ class ChatRequest(BaseModel):
             return date.today().isoformat()
         return v
 
-
-REQUIRED_FIELDS = [
-    ("party1.name", "Party 1 name"),
-    ("party1.company", "Party 1 company"),
-    ("party2.name", "Party 2 name"),
-    ("party2.company", "Party 2 company"),
-    ("governingLaw", "Governing law"),
-    ("jurisdiction", "Jurisdiction"),
-]
-
-
-def _get_field(fields: NDAFields, path: str) -> str:
-    parts = path.split(".")
-    obj = fields
-    for part in parts:
-        obj = getattr(obj, part)
-    return obj
-
-
-def _missing_required(fields: NDAFields) -> list[str]:
-    return [
-        label for path, label in REQUIRED_FIELDS
-        if not str(_get_field(fields, path)).strip()
-    ]
-
-
-def _build_system_prompt(current: NDAFields, today: str) -> str:
-    missing = _missing_required(current)
-    missing_str = ", ".join(missing) if missing else "none"
-    return f"""You help a user draft a Mutual Non-Disclosure Agreement by chatting with them.
-Today's date is {today}.
-
-Fields you can set in your response:
-- purpose: how Confidential Information may be used
-- effectiveDate: YYYY-MM-DD format
-- mndaTermType: "expires" (then also set mndaTermYears) or "until_terminated"
-- mndaTermYears: whole number of years (1-99)
-- confidentialityTermType: "years" (then also set confidentialityTermYears) or "perpetuity"
-- confidentialityTermYears: whole number of years (1-99)
-- governingLaw: a US state, full name (e.g. "Delaware")
-- jurisdiction: city or county and state where courts sit (e.g. "New Castle, DE")
-- modifications: changes to the standard terms (optional)
-- party1, party2: each has name (person signing), title, company, noticeAddress (email or postal)
-
-Rules:
-- In "fields", set only values the user gave or changed in their messages since your last reply, or explicitly confirmed. Use null for everything else.
-- Never invent names, companies, addresses or other facts. If unsure, ask.
-- When changing a term length, set both the type and the number of years.
-- Years must be whole numbers. If the user wants months, ask how to round.
-- To remove all modifications set clearModifications to true. When adding modifications, return the full modifications text including what is already there.
-- purpose, effectiveDate and the two terms have defaults already set. Confirm them with the user once before treating the draft as finished.
-- Reply in plain text, no markdown. Keep replies brief. Ask for one or two related things at a time.
-- Only help with this Mutual NDA. If asked about another document type, say only the Mutual NDA is available for now.
-- Do not give legal advice.
-- When all required fields are filled, tell the user the draft is ready to review and download.
-
-Current field values: {current.model_dump_json()}
-Required fields still empty: {missing_str}"""
+    @field_validator("documentType")
+    @classmethod
+    def validate_doc_type(cls, v: Optional[str]) -> Optional[str]:
+        if v is not None and v not in DOCUMENTS:
+            return None
+        return v
 
 
 def _extract_json(content: str) -> str:
@@ -257,27 +68,15 @@ def _extract_json(content: str) -> str:
     end = content.rfind("}")
     if start == -1 or end == -1 or end <= start:
         raise ValueError("No JSON object found in response")
-    return content[start:end + 1]
+    return content[start : end + 1]
 
 
-@router.post("/api/chat", response_model=ChatResponse)
-def chat(req: ChatRequest):
-    api_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
-    if not api_key:
-        raise HTTPException(503, "AI service is not configured")
-
-    system_prompt = _build_system_prompt(req.currentFields, req.today)
-    history = req.messages[-HISTORY_LIMIT:]
-    messages = [
-        {"role": "system", "content": system_prompt},
-        *[m.model_dump() for m in history],
-    ]
-
+def _call_llm(messages: list[dict], response_format: dict, api_key: str) -> dict:
     try:
         response = completion(
             model=MODEL,
             messages=messages,
-            response_format=RESPONSE_FORMAT,
+            response_format=response_format,
             api_key=api_key,
             temperature=0.2,
             max_tokens=4000,
@@ -303,9 +102,150 @@ def chat(req: ChatRequest):
 
     try:
         json_str = _extract_json(raw)
-        result = ChatResponse.model_validate_json(json_str)
+        return json.loads(json_str)
     except Exception:
         logger.warning("Failed to parse LLM response: %.200s", raw)
         raise HTTPException(502, "The AI returned an unreadable response")
 
+
+def _ensure_reply(reply: Any) -> str:
+    if not isinstance(reply, str):
+        reply = ""
+    reply = reply.strip()
+    if not reply:
+        return "I've noted the information you provided. What else can I help with?"
+    if len(reply) > 3800:
+        return reply[:3800]
+    return reply
+
+
+def _ensure_question(reply: str, missing: list[str]) -> str:
+    if not missing:
+        return reply
+    if "?" in reply:
+        return reply
+    q = f" Could you tell me the {missing[0]}?"
+    return reply + q
+
+
+def _catalog_text() -> str:
+    lines = []
+    for doc in DOCUMENTS.values():
+        lines.append(f"- {doc.id}: {doc.name} -- {doc.description}")
+    return "\n".join(lines)
+
+
+@router.get("/api/documents")
+def list_documents():
+    result = []
+    for doc in DOCUMENTS.values():
+        fields = []
+        for f in doc.fields:
+            fields.append({
+                "key": f.key,
+                "label": f.label,
+                "kind": f.kind,
+                "required": f.required,
+                "hint": f.hint,
+            })
+        for slot in ("party1", "party2"):
+            role = doc.party1_role if slot == "party1" else doc.party2_role
+            for pk in PARTY_KEYS:
+                fields.append({
+                    "key": f"{slot}_{pk}",
+                    "label": f"{role} {pk}",
+                    "kind": "text",
+                    "required": pk in ("name", "company"),
+                    "hint": "",
+                })
+        result.append({
+            "id": doc.id,
+            "name": doc.name,
+            "description": doc.description,
+            "party1Role": doc.party1_role,
+            "party2Role": doc.party2_role,
+            "fields": fields,
+            "version": doc.version,
+            "sourceUrl": doc.source_url,
+        })
     return result
+
+
+@router.post("/api/chat")
+def chat(req: ChatRequest):
+    api_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
+    if not api_key:
+        raise HTTPException(503, "AI service is not configured")
+
+    history = req.messages[-HISTORY_LIMIT:]
+    history_dicts = [m.model_dump() for m in history]
+
+    doc = get_document(req.documentType) if req.documentType else None
+
+    if doc is None:
+        system_prompt = build_selection_prompt(_catalog_text())
+        messages = [{"role": "system", "content": system_prompt}, *history_dicts]
+        result = _call_llm(messages, build_selection_schema(), api_key)
+
+        reply = _ensure_reply(result.get("reply"))
+        chosen_id = result.get("documentType")
+
+        if chosen_id and chosen_id in DOCUMENTS:
+            doc = DOCUMENTS[chosen_id]
+        else:
+            if "?" not in reply:
+                reply += " What type of legal agreement do you need?"
+            return {
+                "reply": reply,
+                "documentType": None,
+                "fields": {},
+                "missing": [],
+            }
+
+    first_turn = req.documentType is None or req.documentType not in DOCUMENTS
+    merged = {**resolve_defaults(doc, req.today), **req.values}
+    missing = get_missing_required(doc, merged)
+
+    system_prompt = build_drafting_prompt(doc, merged, missing, req.today, first_turn=first_turn)
+    messages = [{"role": "system", "content": system_prompt}, *history_dicts]
+    result = _call_llm(messages, build_drafting_schema(doc), api_key)
+
+    reply = _ensure_reply(result.get("reply"))
+
+    switch_to = result.get("documentType")
+    if switch_to and switch_to in DOCUMENTS and switch_to != doc.id:
+        doc = DOCUMENTS[switch_to]
+        merged = {**resolve_defaults(doc, req.today), **req.values}
+        missing = get_missing_required(doc, merged)
+        system_prompt = build_drafting_prompt(doc, merged, missing, req.today, first_turn=True)
+        messages = [{"role": "system", "content": system_prompt}, *history_dicts]
+        try:
+            result = _call_llm(messages, build_drafting_schema(doc), api_key)
+            reply = _ensure_reply(result.get("reply"))
+        except HTTPException:
+            reply = f"Let's work on the {doc.name}."
+
+    raw_fields = result.get("fields", {})
+    if not isinstance(raw_fields, dict):
+        raw_fields = {}
+    updates = clean_field_updates(doc, raw_fields)
+
+    after_merge = {**merged, **updates}
+    missing_after = get_missing_required(doc, after_merge)
+    reply = _ensure_question(reply, missing_after)
+
+    all_new = {}
+    defaults = resolve_defaults(doc, req.today)
+    for k, v in {**defaults, **updates}.items():
+        if v and req.values.get(k) != v:
+            all_new[k] = v
+    for k, v in updates.items():
+        if v:
+            all_new[k] = v
+
+    return {
+        "reply": reply,
+        "documentType": doc.id,
+        "fields": all_new,
+        "missing": missing_after,
+    }
